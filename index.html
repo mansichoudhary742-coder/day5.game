@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aesthetic ATM System</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: #333;
+        }
+        .atm-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            padding: 40px;
+            max-width: 400px;
+            width: 100%;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+        h1 {
+            color: #4a5568;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+        .balance-display {
+            background: #e2e8f0;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #2d3748;
+        }
+        .menu {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin: 30px 0;
+        }
+        .menu-button {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            padding: 15px 20px;
+            font-size: 1.1em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+        .menu-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+        .menu-button:active {
+            transform: translateY(0);
+        }
+        .input-container {
+            margin: 20px 0;
+            display: none;
+        }
+        .input-container.show {
+            display: block;
+        }
+        input[type="number"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            font-size: 1.1em;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+        }
+        input[type="number"]:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        .action-button {
+            background: #48bb78;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 24px;
+            font-size: 1.1em;
+            cursor: pointer;
+            margin: 5px;
+            transition: background 0.3s ease;
+        }
+        .action-button:hover {
+            background: #38a169;
+        }
+        .cancel-button {
+            background: #e53e3e;
+        }
+        .cancel-button:hover {
+            background: #c53030;
+        }
+        .output {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            min-height: 40px;
+            background: #f7fafc;
+            border: 1px solid #e2e8f0;
+            display: none;
+        }
+        .output.show {
+            display: block;
+        }
+        .success {
+            background: #c6f6d5;
+            border-color: #9ae6b4;
+            color: #22543d;
+        }
+        .error {
+            background: #fed7d7;
+            border-color: #feb2b2;
+            color: #742a2a;
+        }
+    </style>
+</head>
+<body>
+    <div class="atm-container">
+        <h1>ATM System</h1>
+        <div class="balance-display">
+            Current Balance: $<span id="balance">1000.00</span>
+        </div>
+        <div class="menu">
+            <button class="menu-button" onclick="selectOption('1')">Check Balance</button>
+            <button class="menu-button" onclick="selectOption('2')">Deposit</button>
+            <button class="menu-button" onclick="selectOption('3')">Withdraw</button>
+            <button class="menu-button" onclick="selectOption('4')">Exit</button>
+        </div>
+        <div id="input-container" class="input-container">
+            <input type="number" id="amount-input" placeholder="Enter amount" min="0" step="0.01">
+            <button class="action-button" onclick="performAction()">Confirm</button>
+            <button class="action-button cancel-button" onclick="cancelAction()">Cancel</button>
+        </div>
+        <div id="output" class="output"></div>
+    </div>
+
+    <script>
+        let balance = 1000.00;
+        let currentChoice = null;
+
+        function updateBalanceDisplay() {
+            document.getElementById('balance').textContent = balance.toFixed(2);
+        }
+
+        function showOutput(message, type = '') {
+            const output = document.getElementById('output');
+            output.textContent = message;
+            output.className = 'output show ' + type;
+            setTimeout(() => {
+                output.classList.remove('show');
+            }, 3000);
+        }
+
+        function selectOption(choice) {
+            currentChoice = choice;
+            const inputContainer = document.getElementById('input-container');
+            const output = document.getElementById('output');
+            output.classList.remove('show');
+
+            if (choice === '1') {
+                // Check balance
+                showOutput(`Your current balance is: $${balance.toFixed(2)}`, 'success');
+            } else if (choice === '4') {
+                // Exit
+                showOutput('Thank you for using our ATM. Goodbye!', 'success');
+                setTimeout(() => {
+                    // Reset for next session
+                    currentChoice = null;
+                }, 1000);
+            } else {
+                // Deposit or Withdraw - show input
+                inputContainer.classList.add('show');
+                document.getElementById('amount-input').focus();
+            }
+        }
+
+        function performAction() {
+            const amountInput = document.getElementById('amount-input');
+            const amount = parseFloat(amountInput.value);
+
+            if (isNaN(amount) || amount <= 0) {
+                showOutput('Please enter a valid positive amount.', 'error');
+                return;
+            }
+
+            if (currentChoice === '2') {
+                // Deposit
+                balance += amount;
+                updateBalanceDisplay();
+                showOutput(`Deposit successful. New balance: $${balance.toFixed(2)}`, 'success');
+            } else if (currentChoice === '3') {
+                // Withdraw
+                if (amount > balance) {
+                    showOutput(`Insufficient funds. Your balance is: $${balance.toFixed(2)}`, 'error');
+                } else {
+                    balance -= amount;
+                    updateBalanceDisplay();
+                    showOutput(`Withdrawal successful. New balance: $${balance.toFixed(2)}`, 'success');
+                }
+            }
+
+            // Reset
+            amountInput.value = '';
+            document.getElementById('input-container').classList.remove('show');
+            currentChoice = null;
+        }
+
+        function cancelAction() {
+            document.getElementById('amount-input').value = '';
+            document.getElementById('input-container').classList.remove('show');
+            currentChoice = null;
+        }
+
+        // Initialize
+        updateBalanceDisplay();
+    </script>
+</body>
+</html>

@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battle Royale - Free Fire Style</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Arial', sans-serif;
+            background: #1a1a2e;
+            color: white;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #gameCanvas {
+            border: 2px solid #16213e;
+            background: linear-gradient(135deg, #0f3460 0%, #1a1a2e 100%);
+            box-shadow: 0 0 20px rgba(0, 123, 255, 0.3);
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+        }
+
+        .health-bar {
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 5px;
+            margin-bottom: 10px;
+        }
+
+        .health-fill {
+            height: 20px;
+            background: linear-gradient(90deg, #ff4757 0%, #ff3838 100%);
+            border-radius: 5px;
+            transition: width 0.3s ease;
+        }
+
+        .ammo-display {
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #ffa502;
+        }
+
+        .minimap {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .zone-indicator {
+            position: absolute;
+            bottom: 180px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 10px;
+            font-size: 14px;
+            color: #ff6b6b;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 15px;
+            font-size: 14px;
+        }
+
+        .controls h3 {
+            margin: 0 0 10px 0;
+            color: #ffa502;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            border: 3px solid #ff4757;
+            border-radius: 20px;
+            padding: 30px;
+            text-align: center;
+            display: none;
+        }
+
+        .game-over h2 {
+            margin: 0 0 20px 0;
+            color: #ff4757;
+            font-size: 36px;
+        }
+
+        .restart-btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            padding: 15px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .restart-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(255, 107, 107, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+        <div id="ui">
+            <div>
+                <div class="health-bar">
+                    <div class="health-fill" id="healthFill" style="width: 100%"></div>
+                </div>
+                <div class="ammo-display">
+                    <span id="currentAmmo">60</span>/<span id="maxAmmo">60</span>
+                </div>
+            </div>
+
+            <div class="minimap" id="minimap"></div>
+        </div>
+
+        <div class="zone-indicator" id="zoneIndicator">
+            Zone: Safe
+        </div>
+
+        <div class="controls">
+            <h3>Controls:</h3>
+            <p>WASD - Move</p>
+            <p>Mouse - Aim</p>
+            <p>Left Click - Shoot</p>
+            <p>Space - Emergency teleport (if stuck)</p>
+            <p>Collect yellow ammo packs from ground</p>
+            <p>Stay in the safe zone!</p>
+        </div>
+
+        <div class="game-over" id="gameOver">
+            <h2>Game Over!</h2>
+            <p>You survived for <span id="survivalTime">0</span> seconds</p>
+            <p>Enemies defeated: <span id="enemiesDefeated">0</span></p>
+            <button class="restart-btn" onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const minimapCanvas = document.createElement('canvas');
+        const minimapCtx = minimapCanvas.getContext('2d');
+        minimapCanvas.width = 150;
+        minimapCanvas.height = 150;
+
+        // Game constants
+        const WORLD_WIDTH = 2000;
+        const WORLD_HEIGHT = 2000;
+        const PLAYER_SIZE = 20;
+        const BULLET_SIZE = 4;
+        const ENEMY_SIZE = 18;
+        const WALL_THICKNESS = 20;
+
+        // Game state
+        let player = {
+            x: WORLD_WIDTH / 2,
+            y: WORLD_HEIGHT / 2,
+            vx: 0,
+            vy: 0,
+            angle: 0,
+            health: 100,
+            maxHealth: 100,
+            ammo: 60, // Increased from 30 to 60
+            maxAmmo: 60, // Increased from 30 to 60
+            speed: 3,
+            isAlive: true,
+            // Animation properties
+            walkCycle: 0,
+            isMoving: false,
+            muzzleFlash: 0,
+            recoilOffset: 0
+        };
+
+        let enemies = [];
+        let bullets = [];
+        let walls = [];
+        let loot = [];
+        let particles = [];
+        let keys = {};
+        let mouse = { x: 0, y: 0 };
+        let camera = { x: 0, y: 0 };
+        let gameTime = 0;
+        let zoneRadius = 1000;
+        let zoneCenter = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+        let enemiesDefeated = 0;
+        let gameRunning = true;
+        let messageText = '';
+        let messageColor = '#fff';
+        let messageTimer = 0;
+        // Screen shake variables
+        let screenShake = 0;
+        let shakeX = 0;
+        let shakeY = 0;
+
+        // Initialize game
+        function initGame() {
+            // Generate walls
+            generateWalls();
+
+            // Generate enemies
+            for (let i = 0; i < 20; i++) {
+                spawnEnemy();
+            }
+
+            // Generate loot
+            for (let i = 0; i < 25; i++) { // Increased from 15 to 25 ammo packs
+                spawnLoot();
+            }
+
+            // Reset player
+            player.x = WORLD_WIDTH / 2;
+            player.y = WORLD_HEIGHT / 2;
+            player.health = 100;
+            player.ammo = 60; // Updated to match new starting ammo
+            player.isAlive = true;
+
+            gameTime = 0;
+            enemiesDefeated = 0;
+            zoneRadius = 1000;
+            gameRunning = true;
+
+            document.getElementById('gameOver').style.display = 'none';
+        }
+
+        // Generate random walls
+        function generateWalls() {
+            walls = [];
+
+            // Border walls
+            walls.push({ x: 0, y: 0, width: WORLD_WIDTH, height: WALL_THICKNESS }); // Top
+            walls.push({ x: 0, y: WORLD_HEIGHT - WALL_THICKNESS, width: WORLD_WIDTH, height: WALL_THICKNESS }); // Bottom
+            walls.push({ x: 0, y: 0, width: WALL_THICKNESS, height: WORLD_HEIGHT }); // Left
+            walls.push({ x: WORLD_WIDTH - WALL_THICKNESS, y: 0, width: WALL_THICKNESS, height: WORLD_HEIGHT }); // Right
+
+            // Random buildings with minimum spacing
+            for (let i = 0; i < 25; i++) { // Reduced from 30 to 25 for better spacing
+                let x, y, width, height;
+                let attempts = 0;
+                let validPosition = false;
+
+                // Try to find a valid position that doesn't overlap with existing walls
+                while (!validPosition && attempts < 50) {
+                    x = Math.random() * (WORLD_WIDTH - 300) + 150; // Keep away from edges
+                    y = Math.random() * (WORLD_HEIGHT - 300) + 150;
+                    width = Math.random() * 80 + 40; // Smaller buildings
+                    height = Math.random() * 80 + 40;
+
+                    validPosition = true;
+                    const newWall = { x, y, width, height };
+
+                    // Check for overlap with existing walls
+                    for (const wall of walls) {
+                        if (rectCollision(newWall, wall)) {
+                            validPosition = false;
+                            break;
+                        }
+                    }
+
+                    // Check distance from player spawn
+                    const distFromSpawn = distance(x + width/2, y + height/2, WORLD_WIDTH/2, WORLD_HEIGHT/2);
+                    if (distFromSpawn < 100) { // Keep spawn area clear
+                        validPosition = false;
+                    }
+
+                    attempts++;
+                }
+
+                if (validPosition) {
+                    walls.push({ x, y, width, height });
+                }
+            }
+        }
+
+        // Spawn enemy
+        function spawnEnemy() {
+            let x, y;
+            do {
+                x = Math.random() * WORLD_WIDTH;
+                y = Math.random() * WORLD_HEIGHT;
+            } while (distance(x, y, player.x, player.y) < 200);
+
+            enemies.push({
+                x,
+                y,
+                vx: 0,
+                vy: 0,
+                angle: 0,
+                health: 50,
+                maxHealth: 50,
+                speed: 1.5,
+                lastShot: 0,
+                targetX: x,
+                targetY: y,
+                state: 'idle', // idle, chasing, shooting
+                // Animation properties
+                walkCycle: 0,
+                isMoving: false,
+                deathAnimation: 0,
+                scale: 1.0
+            });
+        }
+
+        // Spawn loot
+        function spawnLoot() {
+            const x = Math.random() * WORLD_WIDTH;
+            const y = Math.random() * WORLD_HEIGHT;
+            const type = 'ammo'; // All loot is now ammo
+
+            loot.push({
+                x,
+                y,
+                type,
+                collected: false
+            });
+        }
+
+        // Distance calculation
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+
+        // Check collision between rectangles
+        function rectCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Update game logic
+        function update(deltaTime) {
+            if (!gameRunning || !player.isAlive) return;
+
+            gameTime += deltaTime;
+
+            // Update zone (shrink over time)
+            if (gameTime > 30) {
+                zoneRadius = Math.max(200, 1000 - (gameTime - 30) * 10);
+            }
+
+            // Check if player is in zone
+            const distFromCenter = distance(player.x, player.y, zoneCenter.x, zoneCenter.y);
+            if (distFromCenter > zoneRadius) {
+                player.health -= deltaTime * 10;
+                document.getElementById('zoneIndicator').textContent = 'Zone: DANGER!';
+                document.getElementById('zoneIndicator').style.color = '#ff3838';
+            } else {
+                document.getElementById('zoneIndicator').textContent = 'Zone: Safe';
+                document.getElementById('zoneIndicator').style.color = '#2ed573';
+            }
+
+            // Player movement with improved collision detection
+            player.vx = 0;
+            player.vy = 0;
+
+            if (keys['KeyW'] || keys['ArrowUp']) player.vy = -player.speed;
+            if (keys['KeyS'] || keys['ArrowDown']) player.vy = player.speed;
+            if (keys['KeyA'] || keys['ArrowLeft']) player.vx = -player.speed;
+            if (keys['KeyD'] || keys['ArrowRight']) player.vx = player.speed;
+
+            // Normalize diagonal movement
+            if (player.vx !== 0 && player.vy !== 0) {
+                player.vx *= 0.707;
+                player.vy *= 0.707;
+            }
+
+            // Improved collision detection - check small steps to prevent getting stuck
+            const steps = 3; // Check multiple small steps
+            const stepX = player.vx / steps;
+            const stepY = player.vy / steps;
+
+            for (let i = 0; i < steps; i++) {
+                const testX = player.x + stepX;
+                const testY = player.y + stepY;
+
+                // Check X movement
+                let canMoveX = true;
+                for (const wall of walls) {
+                    if (rectCollision({ x: testX - PLAYER_SIZE/2, y: player.y - PLAYER_SIZE/2, width: PLAYER_SIZE, height: PLAYER_SIZE }, wall)) {
+                        canMoveX = false;
+                        break;
+                    }
+                }
+                if (canMoveX) {
+                    player.x = testX;
+                }
+
+                // Check Y movement
+                let canMoveY = true;
+                for (const wall of walls) {
+                    if (rectCollision({ x: player.x - PLAYER_SIZE/2, y: testY - PLAYER_SIZE/2, width: PLAYER_SIZE, height: PLAYER_SIZE }, wall)) {
+                        canMoveY = false;
+                        break;
+                    }
+                }
+                if (canMoveY) {
+                    player.y = testY;
+                }
+            }
+
+            // Keep player in world bounds
+            player.x = Math.max(PLAYER_SIZE/2, Math.min(WORLD_WIDTH - PLAYER_SIZE/2, player.x));
+            player.y = Math.max(PLAYER_SIZE/2, Math.min(WORLD_HEIGHT - PLAYER_SIZE/2, player.y));
+
+            // Update player angle to face mouse
+            const mouseWorldX = mouse.x + camera.x;
+            const mouseWorldY = mouse.y + camera.y;
+            player.angle = Math.atan2(mouseWorldY - player.y, mouseWorldX - player.x);
+
+            // Update enemies
+            enemies.forEach((enemy, index) => {
+                // Simple AI
+                const distToPlayer = distance(enemy.x, enemy.y, player.x, player.y);
+
+                if (distToPlayer < 300) {
+                    enemy.state = 'chasing';
+                    enemy.targetX = player.x;
+                    enemy.targetY = player.y;
+                } else if (distToPlayer < 150) {
+                    enemy.state = 'shooting';
+                } else {
+                    enemy.state = 'idle';
+                    // Random movement when idle
+                    if (Math.random() < 0.02) {
+                        enemy.targetX = enemy.x + (Math.random() - 0.5) * 200;
+                        enemy.targetY = enemy.y + (Math.random() - 0.5) * 200;
+                    }
+                }
+
+                // Move towards target with improved collision detection
+                const angleToTarget = Math.atan2(enemy.targetY - enemy.y, enemy.targetX - enemy.x);
+                enemy.vx = Math.cos(angleToTarget) * enemy.speed;
+                enemy.vy = Math.sin(angleToTarget) * enemy.speed;
+
+                // Improved enemy collision detection - check small steps
+                const enemySteps = 2;
+                const enemyStepX = enemy.vx / enemySteps;
+                const enemyStepY = enemy.vy / enemySteps;
+
+                for (let j = 0; j < enemySteps; j++) {
+                    const enemyTestX = enemy.x + enemyStepX;
+                    const enemyTestY = enemy.y + enemyStepY;
+
+                    // Check X movement for enemy
+                    let enemyCanMoveX = true;
+                    for (const wall of walls) {
+                        if (rectCollision({ x: enemyTestX - ENEMY_SIZE/2, y: enemy.y - ENEMY_SIZE/2, width: ENEMY_SIZE, height: ENEMY_SIZE }, wall)) {
+                            enemyCanMoveX = false;
+                            break;
+                        }
+                    }
+                    if (enemyCanMoveX) {
+                        enemy.x = enemyTestX;
+                    }
+
+                    // Check Y movement for enemy
+                    let enemyCanMoveY = true;
+                    for (const wall of walls) {
+                        if (rectCollision({ x: enemy.x - ENEMY_SIZE/2, y: enemyTestY - ENEMY_SIZE/2, width: ENEMY_SIZE, height: ENEMY_SIZE }, wall)) {
+                            enemyCanMoveY = false;
+                            break;
+                        }
+                    }
+                    if (enemyCanMoveY) {
+                        enemy.y = enemyTestY;
+                    }
+                }
+
+                // Keep enemies in world bounds
+                enemy.x = Math.max(ENEMY_SIZE/2, Math.min(WORLD_WIDTH - ENEMY_SIZE/2, enemy.x));
+                enemy.y = Math.max(ENEMY_SIZE/2, Math.min(WORLD_HEIGHT - ENEMY_SIZE/2, enemy.y));
+
+                enemy.angle = angleToTarget;
+
+                // Update enemy animations
+                enemy.isMoving = (enemy.vx !== 0 || enemy.vy !== 0);
+                if (enemy.isMoving) {
+                    enemy.walkCycle += deltaTime * 8;
+                    if (enemy.walkCycle > Math.PI * 2) enemy.walkCycle -= Math.PI * 2;
+                }
+
+                // Update death animation
+                if (enemy.deathAnimation > 0) {
+                    enemy.deathAnimation -= deltaTime * 3;
+                    enemy.scale = Math.max(0.1, enemy.scale - deltaTime * 2);
+                }
+
+                // Enemy shooting
+                if (enemy.state === 'shooting' && gameTime - enemy.lastShot > 1) {
+                    shootBullet(enemy.x, enemy.y, enemy.angle, false);
+                    enemy.lastShot = gameTime;
+                }
+            });
+
+            // Update bullets
+            bullets.forEach((bullet, index) => {
+                bullet.x += bullet.vx;
+                bullet.y += bullet.vy;
+                bullet.life--;
+
+                // Remove bullets that are out of bounds or expired
+                if (bullet.x < 0 || bullet.x > WORLD_WIDTH || bullet.y < 0 || bullet.y > WORLD_HEIGHT || bullet.life <= 0) {
+                    bullets.splice(index, 1);
+                    return;
+                }
+
+                // Check bullet collisions with walls
+                for (const wall of walls) {
+                    if (rectCollision({ x: bullet.x - BULLET_SIZE/2, y: bullet.y - BULLET_SIZE/2, width: BULLET_SIZE, height: BULLET_SIZE }, wall)) {
+                        bullets.splice(index, 1);
+                        return;
+                    }
+                }
+
+                // Check bullet collisions with player
+                if (bullet.isEnemy && distance(bullet.x, bullet.y, player.x, player.y) < PLAYER_SIZE/2) {
+                    player.health -= 15;
+                    bullets.splice(index, 1);
+                    createParticles(bullet.x, bullet.y, '#ff4757', 5);
+                    return;
+                }
+
+                // Check bullet collisions with enemies
+                if (!bullet.isEnemy) {
+                    enemies.forEach((enemy, enemyIndex) => {
+                        if (distance(bullet.x, bullet.y, enemy.x, enemy.y) < ENEMY_SIZE/2) {
+                            enemy.health -= 25;
+                            bullets.splice(index, 1);
+                            createParticles(bullet.x, bullet.y, '#ff6b6b', 3);
+
+                            if (enemy.health <= 0) {
+                                enemy.deathAnimation = 1.0; // Start death animation
+                                enemy.speed = 0; // Stop moving
+                                // Remove enemy after animation completes
+                                setTimeout(() => {
+                                    const index = enemies.indexOf(enemy);
+                                    if (index > -1) enemies.splice(index, 1);
+                                }, 500);
+                                enemiesDefeated++;
+                                createParticles(enemy.x, enemy.y, '#ff3838', 15);
+                                // Chance to spawn ammo when enemy dies
+                                if (Math.random() < 0.6) { // 60% chance
+                                    loot.push({ x: enemy.x, y: enemy.y, type: 'ammo', collected: false });
+                                }
+                            }
+                            return;
+                        }
+                    });
+                }
+            });
+
+            // Update player animations
+            player.isMoving = (player.vx !== 0 || player.vy !== 0);
+            if (player.isMoving) {
+                player.walkCycle += deltaTime * 10;
+                if (player.walkCycle > Math.PI * 2) player.walkCycle -= Math.PI * 2;
+            }
+
+            // Update muzzle flash
+            if (player.muzzleFlash > 0) {
+                player.muzzleFlash -= deltaTime * 5;
+            }
+
+            // Update recoil
+            if (player.recoilOffset > 0) {
+                player.recoilOffset -= deltaTime * 20;
+            }
+
+            // Update screen shake
+            if (screenShake > 0) {
+                screenShake -= deltaTime * 10;
+                shakeX = (Math.random() - 0.5) * screenShake;
+                shakeY = (Math.random() - 0.5) * screenShake;
+            } else {
+                shakeX = 0;
+                shakeY = 0;
+            }
+
+            // Check loot collection
+            loot.forEach((item, index) => {
+                if (!item.collected && distance(item.x, item.y, player.x, player.y) < 30) {
+                    item.collected = true;
+                    if (item.type === 'ammo') {
+                        player.ammo = Math.min(player.maxAmmo, player.ammo + 20); // Ground ammo gives 20 bullets
+                        createParticles(item.x, item.y, '#ffa502', 8);
+                        showMessage("Ammo collected! +20 bullets", '#ffa502');
+                    }
+                    setTimeout(() => loot.splice(index, 1), 100);
+                }
+            });
+
+            // Update camera to follow player
+            camera.x = player.x - canvas.width / 2;
+            camera.y = player.y - canvas.height / 2;
+
+            // Clamp camera to world bounds
+            camera.x = Math.max(0, Math.min(WORLD_WIDTH - canvas.width, camera.x));
+            camera.y = Math.max(0, Math.min(WORLD_HEIGHT - canvas.height, camera.y));
+
+            // Check game over
+            if (player.health <= 0) {
+                player.isAlive = false;
+                gameRunning = false;
+                document.getElementById('gameOver').style.display = 'block';
+                document.getElementById('survivalTime').textContent = Math.floor(gameTime);
+                document.getElementById('enemiesDefeated').textContent = enemiesDefeated;
+            }
+
+            // Update UI with smooth animations
+            const targetHealthPercent = (player.health / player.maxHealth) * 100;
+            const currentHealthPercent = parseFloat(document.getElementById('healthFill').style.width) || 100;
+            const healthDiff = targetHealthPercent - currentHealthPercent;
+            const newHealthPercent = currentHealthPercent + healthDiff * deltaTime * 5; // Smooth transition
+
+            document.getElementById('healthFill').style.width = `${Math.max(0, newHealthPercent)}%`;
+            document.getElementById('currentAmmo').textContent = player.ammo;
+        }
+
+        // Shoot bullet
+        function shootBullet(x, y, angle, isEnemy = false) {
+            if (!isEnemy && player.ammo <= 0) return;
+
+            bullets.push({
+                x,
+                y,
+                vx: Math.cos(angle) * 12, // Increased speed from 8 to 12
+                vy: Math.sin(angle) * 12,
+                life: 200, // Increased life from 100 to 200
+                isEnemy
+            });
+
+            if (!isEnemy) {
+                player.ammo--;
+                // Add shooting animations
+                player.muzzleFlash = 1.0;
+                player.recoilOffset = 5;
+                // Screen shake effect
+                shakeScreen(3);
+            }
+        }
+
+        // Screen shake effect
+        function shakeScreen(intensity) {
+            screenShake = intensity;
+        }
+
+        // Render game
+        function render() {
+            // Clear canvas
+            ctx.fillStyle = '#0f3460';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Save context for camera transform
+            ctx.save();
+            ctx.translate(-camera.x + shakeX, -camera.y + shakeY);
+
+            // Draw zone circle with animation
+            const zonePulse = Math.sin(gameTime * 2) * 0.1 + 0.9; // Pulse between 0.8 and 1.0
+            ctx.strokeStyle = gameTime > 30 ? '#ff3838' : '#2ed573';
+            ctx.lineWidth = 3 + Math.sin(gameTime * 3) * 1; // Animated line width
+            ctx.globalAlpha = 0.8;
+            ctx.beginPath();
+            ctx.arc(zoneCenter.x, zoneCenter.y, zoneRadius * zonePulse, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Inner zone ring for extra effect
+            if (gameTime > 30) {
+                ctx.strokeStyle = '#ff6b6b';
+                ctx.lineWidth = 2;
+                ctx.globalAlpha = 0.4;
+                ctx.beginPath();
+                ctx.arc(zoneCenter.x, zoneCenter.y, zoneRadius * 0.95, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            ctx.globalAlpha = 1.0;
+
+            // Draw walls
+            ctx.fillStyle = '#34495e';
+            walls.forEach(wall => {
+                ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+            });
+
+            // Draw loot
+            const pulseTime = gameTime * 3;
+            loot.forEach(item => {
+                if (!item.collected) {
+                    const pulseScale = 1 + Math.sin(pulseTime) * 0.2; // Pulse between 0.8 and 1.2
+                    ctx.save();
+                    ctx.translate(item.x, item.y);
+                    ctx.scale(pulseScale, pulseScale);
+
+                    ctx.fillStyle = item.type === 'ammo' ? '#ffa502' : '#2ed573';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Glow effect
+                    ctx.shadowColor = item.type === 'ammo' ? '#ffa502' : '#2ed573';
+                    ctx.shadowBlur = 10 * pulseScale;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+
+                    ctx.fillStyle = 'white';
+                    ctx.font = '12px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(item.type === 'ammo' ? 'A' : 'H', 0, 4);
+                    ctx.restore();
+                }
+            });
+
+            // Draw enemies
+            enemies.forEach(enemy => {
+                ctx.save();
+                ctx.translate(enemy.x, enemy.y);
+                ctx.scale(enemy.scale, enemy.scale);
+
+                // Walking animation (bobbing)
+                let enemyBobOffset = 0;
+                if (enemy.isMoving && enemy.deathAnimation <= 0) {
+                    enemyBobOffset = Math.sin(enemy.walkCycle) * 1.5;
+                }
+
+                // Death animation effect
+                let alpha = 1.0;
+                if (enemy.deathAnimation > 0) {
+                    alpha = enemy.deathAnimation;
+                    ctx.rotate(enemy.deathAnimation * Math.PI * 4); // Spin during death
+                }
+
+                ctx.globalAlpha = alpha;
+
+                // Enemy body
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(0, enemyBobOffset, ENEMY_SIZE/2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Enemy direction indicator
+                if (enemy.deathAnimation <= 0) {
+                    ctx.strokeStyle = '#c0392b';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(0, enemyBobOffset);
+                    ctx.lineTo(Math.cos(enemy.angle) * 15, enemyBobOffset + Math.sin(enemy.angle) * 15);
+                    ctx.stroke();
+                }
+
+                // Health bar (only if not dying)
+                if (enemy.deathAnimation <= 0) {
+                    const healthPercent = enemy.health / enemy.maxHealth;
+                    ctx.fillStyle = '#e74c3c';
+                    ctx.fillRect(-10, -25, 20, 4);
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.fillRect(-10, -25, 20 * healthPercent, 4);
+                }
+
+                ctx.globalAlpha = 1.0;
+                ctx.restore();
+            });
+
+            // Draw player
+            if (player.isAlive) {
+                ctx.save();
+                ctx.translate(player.x, player.y);
+
+                // Walking animation (bobbing)
+                let bobOffset = 0;
+                if (player.isMoving) {
+                    bobOffset = Math.sin(player.walkCycle) * 2;
+                }
+
+                // Player body with animation
+                ctx.fillStyle = '#3498db';
+                ctx.beginPath();
+                ctx.arc(0, bobOffset, PLAYER_SIZE/2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Player direction indicator with recoil
+                ctx.rotate(player.angle);
+                ctx.strokeStyle = '#2980b9';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(20 - player.recoilOffset, 0);
+                ctx.stroke();
+
+                // Muzzle flash
+                if (player.muzzleFlash > 0) {
+                    ctx.fillStyle = `rgba(255, 255, 100, ${player.muzzleFlash})`;
+                    ctx.beginPath();
+                    ctx.arc(20 - player.recoilOffset, 0, 8 * player.muzzleFlash, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            // Draw bullets
+            ctx.fillStyle = '#f39c12';
+            bullets.forEach(bullet => {
+                ctx.beginPath();
+                ctx.arc(bullet.x, bullet.y, BULLET_SIZE/2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Draw particles
+            particles.forEach(particle => {
+                ctx.fillStyle = particle.color;
+                ctx.globalAlpha = particle.life / 30;
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            });
+
+            // Draw message
+            if (messageTimer > 0) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(canvas.width / 2 - 150, canvas.height / 2 - 30, 300, 60);
+                ctx.strokeStyle = messageColor;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(canvas.width / 2 - 150, canvas.height / 2 - 30, 300, 60);
+
+                ctx.fillStyle = messageColor;
+                ctx.font = '20px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(messageText, canvas.width / 2, canvas.height / 2 + 5);
+            }
+
+            // Restore context
+            ctx.restore();
+
+            // Draw minimap
+            updateMinimap();
+        }
+
+        // Update minimap
+        function updateMinimap() {
+            const minimap = document.getElementById('minimap');
+            const scale = 150 / WORLD_WIDTH;
+
+            minimapCtx.fillStyle = '#2c3e50';
+            minimapCtx.fillRect(0, 0, 150, 150);
+
+            // Draw zone
+            minimapCtx.strokeStyle = gameTime > 30 ? '#ff3838' : '#2ed573';
+            minimapCtx.lineWidth = 2;
+            minimapCtx.beginPath();
+            minimapCtx.arc(75, 75, zoneRadius * scale / 2, 0, Math.PI * 2);
+            minimapCtx.stroke();
+
+            // Draw walls (simplified)
+            minimapCtx.fillStyle = '#34495e';
+            walls.forEach(wall => {
+                if (wall.width > WALL_THICKNESS && wall.height > WALL_THICKNESS) { // Only buildings
+                    minimapCtx.fillRect(wall.x * scale, wall.y * scale, wall.width * scale, wall.height * scale);
+                }
+            });
+
+            // Draw enemies
+            minimapCtx.fillStyle = '#e74c3c';
+            enemies.forEach(enemy => {
+                minimapCtx.beginPath();
+                minimapCtx.arc(enemy.x * scale, enemy.y * scale, 2, 0, Math.PI * 2);
+                minimapCtx.fill();
+            });
+
+            // Draw player
+            minimapCtx.fillStyle = '#3498db';
+            minimapCtx.beginPath();
+            minimapCtx.arc(player.x * scale, player.y * scale, 3, 0, Math.PI * 2);
+            minimapCtx.fill();
+
+            // Copy to main minimap element
+            const img = new Image();
+            img.src = minimapCanvas.toDataURL();
+            minimap.style.backgroundImage = `url(${img.src})`;
+        }
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+
+            // Emergency unstuck mechanism - press Space to teleport to safe location
+            if (e.code === 'Space' && player.isAlive && gameRunning) {
+                // Find a safe location near the player
+                let safeX = player.x;
+                let safeY = player.y;
+                let foundSafeSpot = false;
+                let attempts = 0;
+
+                while (!foundSafeSpot && attempts < 20) {
+                    // Try positions in a circle around the player
+                    const angle = (attempts / 20) * Math.PI * 2;
+                    const distance = 50 + (attempts % 3) * 25;
+                    safeX = player.x + Math.cos(angle) * distance;
+                    safeY = player.y + Math.sin(angle) * distance;
+
+                    // Keep within world bounds
+                    safeX = Math.max(PLAYER_SIZE, Math.min(WORLD_WIDTH - PLAYER_SIZE, safeX));
+                    safeY = Math.max(PLAYER_SIZE, Math.min(WORLD_HEIGHT - PLAYER_SIZE, safeY));
+
+                    // Check if this position is safe (no wall collision)
+                    foundSafeSpot = true;
+                    for (const wall of walls) {
+                        if (rectCollision({ x: safeX - PLAYER_SIZE/2, y: safeY - PLAYER_SIZE/2, width: PLAYER_SIZE, height: PLAYER_SIZE }, wall)) {
+                            foundSafeSpot = false;
+                            break;
+                        }
+                    }
+
+                    attempts++;
+                }
+
+                if (foundSafeSpot) {
+                    player.x = safeX;
+                    player.y = safeY;
+                    createParticles(player.x, player.y, '#3498db', 10);
+                    showMessage("Teleported to safe location!", '#3498db');
+                } else {
+                    showMessage("No safe location found nearby", '#ff6b6b');
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // Global mouse tracking for accurate aiming
+        document.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button === 0 && player.isAlive && gameRunning) { // Left click
+                shootBullet(player.x, player.y, player.angle, false);
+            }
+        });
+
+        // Game loop
+        let lastTime = 0;
+        function gameLoop(currentTime) {
+            const deltaTime = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+
+            update(deltaTime);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Restart game
+        function restartGame() {
+            enemies = [];
+            bullets = [];
+            loot = [];
+            particles = [];
+            initGame();
+        }
+
+        // Start game
+        initGame();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
